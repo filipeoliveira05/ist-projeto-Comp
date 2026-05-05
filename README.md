@@ -11,3 +11,7 @@ The steps to develop a full P6 compiler imply the adaptation of:
 * the Postfix writer (for the final delivery: `targets/postfix_writer.cpp`)
 
 Note that not all the code has to be working for all deliveries. Check the evaluation conditions on the course pages.
+
+---
+
+> O repositório foi configurado para omitir ficheiros gerados automaticamente (CDK, Flex, Bison e binários), seguindo as boas práticas do git, sendo estes ficheiros recriados através do comando `make`.
