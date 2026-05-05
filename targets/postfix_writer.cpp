@@ -301,3 +301,24 @@ void p6::postfix_writer::do_next_node(p6::next_node * const node, int lvl) {
 void p6::postfix_writer::do_return_node(p6::return_node * const node, int lvl) {
   // EMPTY
 }
+void p6::postfix_writer::do_input_node(p6::input_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_null_node(p6::null_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_address_of_node(p6::address_of_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_sizeof_node(p6::sizeof_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_stack_alloc_node(p6::stack_alloc_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_index_node(p6::index_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_function_call_node(p6::function_call_node * const node, int lvl) {
+  // EMPTY
+}
