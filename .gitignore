@@ -1,0 +1,20 @@
+/docs
+
+# CDK auto-generated
+.auto/all_nodes.h
+.auto/visitor_decls.h
+
+# Flex/Bison generated
+p6_scanner.cpp
+p6_parser.tab.c
+p6_parser.tab.h
+p6_parser.output
+
+# Object files
+*.o
+
+# Binary
+p6
+
+# Make dependency file
+.makedeps
