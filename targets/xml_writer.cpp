@@ -224,3 +224,27 @@ void p6::xml_writer::do_if_else_node(p6::if_else_node * const node, int lvl) {
   closeTag("else", lvl + 2);
   closeTag(node, lvl);
 }
+
+//---------------------------------------------------------------------------
+// p6 nodes (Entrega Zero)
+//---------------------------------------------------------------------------
+
+void p6::xml_writer::do_block_node(p6::block_node * const node, int lvl) {
+  openTag(node, lvl);
+  openTag("declarations", lvl + 2);
+  if (node->declarations()) node->declarations()->accept(this, lvl + 4);
+  closeTag("declarations", lvl + 2);
+  openTag("instructions", lvl + 2);
+  if (node->instructions()) node->instructions()->accept(this, lvl + 4);
+  closeTag("instructions", lvl + 2);
+  closeTag(node, lvl);
+}
+void p6::xml_writer::do_stop_node(p6::stop_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::xml_writer::do_next_node(p6::next_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::xml_writer::do_return_node(p6::return_node * const node, int lvl) {
+  // EMPTY
+}

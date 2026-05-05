@@ -284,3 +284,20 @@ void p6::postfix_writer::do_if_else_node(p6::if_else_node * const node, int lvl)
   node->elseblock()->accept(this, lvl + 2);
   _pf.LABEL(mklbl(lbl1 = lbl2));
 }
+
+//---------------------------------------------------------------------------
+// p6 nodes (Entrega Zero)
+//---------------------------------------------------------------------------
+
+void p6::postfix_writer::do_block_node(p6::block_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_stop_node(p6::stop_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_next_node(p6::next_node * const node, int lvl) {
+  // EMPTY
+}
+void p6::postfix_writer::do_return_node(p6::return_node * const node, int lvl) {
+  // EMPTY
+}
