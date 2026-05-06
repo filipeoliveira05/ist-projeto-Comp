@@ -175,7 +175,7 @@ void p6::type_checker::do_evaluation_node(p6::evaluation_node *const node, int l
 }
 
 void p6::type_checker::do_print_node(p6::print_node *const node, int lvl) {
-  node->argument()->accept(this, lvl + 2);
+  node->arguments()->accept(this, lvl + 2);
 }
 
 //---------------------------------------------------------------------------
