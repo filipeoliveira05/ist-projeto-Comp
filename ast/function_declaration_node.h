@@ -11,7 +11,6 @@ namespace p6 {
   /**
    * Class for describing function declaration nodes (forward/extern).
    * Ex: forward int<int> factorial;
-   * Ex: extern [void]<int> malloc;
    */
   class function_declaration_node : public cdk::basic_node {
     int _qualifier;
