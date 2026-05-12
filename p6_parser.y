@@ -34,7 +34,7 @@
 
 %token <i> tINTEGER
 %token <s> tIDENTIFIER tSTRING
-%token tWHILE tIF tPRINT tREAD tBEGIN tEND
+%token tWHILE tIF tPRINT tBEGIN tEND
 
 %nonassoc tIFX
 %nonassoc tELSE
@@ -55,7 +55,7 @@
 %}
 %%
 
-program : tBEGIN stmts tEND { compiler->ast(new p6::program_node(LINE, $2)); }
+program : tBEGIN stmts tEND { compiler->ast(new p6::program_node(LINE, new p6::block_node(LINE, nullptr, $2))); }
         ;
 
 stmts : stmt       { $$ = new cdk::sequence_node(LINE, $1); }
@@ -64,7 +64,6 @@ stmts : stmt       { $$ = new cdk::sequence_node(LINE, $1); }
 
 stmt : expr ';'                         { $$ = new p6::evaluation_node(LINE, $1); }
      | tPRINT expr ';'                  { $$ = new p6::print_node(LINE, $2); }
-     | tREAD lval ';'                   { $$ = new p6::read_node(LINE, $2); }
      | tWHILE '(' expr ')' stmt         { $$ = new p6::while_node(LINE, $3, $5); }
      | tIF '(' expr ')' stmt %prec tIFX { $$ = new p6::if_node(LINE, $3, $5); }
      | tIF '(' expr ')' stmt tELSE stmt { $$ = new p6::if_else_node(LINE, $3, $5, $7); }

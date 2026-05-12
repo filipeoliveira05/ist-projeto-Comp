@@ -191,7 +191,7 @@ void p6::postfix_writer::do_program_node(p6::program_node * const node, int lvl)
   _pf.LABEL("_main");
   _pf.ENTER(0);  // Simple doesn't implement local variables
 
-  node->statements()->accept(this, lvl);
+  node->body()->accept(this, lvl);
 
   // end the main function
   _pf.INT(0);
@@ -246,14 +246,6 @@ void p6::postfix_writer::do_print_node(p6::print_node * const node, int lvl) {
 
 //---------------------------------------------------------------------------
 
-void p6::postfix_writer::do_read_node(p6::read_node * const node, int lvl) {
-  ASSERT_SAFE_EXPRESSIONS;
-  _pf.CALL("readi");
-  _pf.LDFVAL32I();
-  node->argument()->accept(this, lvl);
-  _pf.STINT();
-}
-
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_while_node(p6::while_node * const node, int lvl) {
@@ -297,7 +289,8 @@ void p6::postfix_writer::do_if_else_node(p6::if_else_node * const node, int lvl)
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_block_node(p6::block_node * const node, int lvl) {
-  // EMPTY
+  if (node->declarations()) node->declarations()->accept(this, lvl);
+  if (node->instructions()) node->instructions()->accept(this, lvl);
 }
 void p6::postfix_writer::do_stop_node(p6::stop_node * const node, int lvl) {
   // EMPTY
