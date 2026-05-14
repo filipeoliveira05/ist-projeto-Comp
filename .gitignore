@@ -18,3 +18,6 @@ p6
 
 # Make dependency file
 .makedeps
+
+# Compilers from previous years
+/compiladores-exemplos
