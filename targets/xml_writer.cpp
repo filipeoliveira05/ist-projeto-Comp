@@ -303,11 +303,31 @@ void p6::xml_writer::do_function_call_node(p6::function_call_node * const node, 
   closeTag(node, lvl);
 }
 void p6::xml_writer::do_variable_declaration_node(p6::variable_declaration_node * const node, int lvl) {
-  // EMPTY
+  os() << std::string(lvl, ' ') << "<" << node->label()
+       << " name='" << node->identifier()
+       << "' qualifier='" << qualifier_name(node->qualifier())
+       << "' type='" << (node->type() ? cdk::to_string(node->type()) : "auto") << "'>" << std::endl;
+  if (node->initializer()) {
+    openTag("initializer", lvl + 2);
+    node->initializer()->accept(this, lvl + 4);
+    closeTag("initializer", lvl + 2);
+  }
+  closeTag(node, lvl);
 }
 void p6::xml_writer::do_function_definition_node(p6::function_definition_node * const node, int lvl) {
-  // EMPTY
+  os() << std::string(lvl, ' ') << "<" << node->label()
+       << " name='" << node->name()
+       << "' qualifier='" << qualifier_name(node->qualifier())
+       << "' type='" << cdk::to_string(node->type()) << "'>" << std::endl;
+  openTag("parameters", lvl + 2);
+  if (node->parameters()) node->parameters()->accept(this, lvl + 4);
+  closeTag("parameters", lvl + 2);
+  node->body()->accept(this, lvl + 2);
+  closeTag(node, lvl);
 }
 void p6::xml_writer::do_function_declaration_node(p6::function_declaration_node * const node, int lvl) {
-  // EMPTY
+  os() << std::string(lvl, ' ') << "<" << node->label()
+       << " name='" << node->identifier()
+       << "' qualifier='" << qualifier_name(node->qualifier())
+       << "' type='" << cdk::to_string(node->type()) << "'/>" << std::endl;
 }
