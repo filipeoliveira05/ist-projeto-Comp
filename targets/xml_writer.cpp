@@ -7,7 +7,7 @@
 
 //---------------------------------------------------------------------------
 
-[[maybe_unused]] static std::string qualifier_name(int qualifier) {
+static std::string qualifier_name(int qualifier) {
   if (qualifier == tPUBLIC)  return "public";
   if (qualifier == tFORWARD) return "forward";
   if (qualifier == tEXTERN)  return "extern";
