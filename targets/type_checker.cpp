@@ -2,13 +2,16 @@
 #include "targets/type_checker.h"
 #include ".auto/all_nodes.h"  // automatically generated
 #include <cdk/types/primitive_type.h>
+#include <cdk/types/balanced3_type.h>
+#include <cdk/types/takum3_type.h>
 
 #define ASSERT_UNSPEC { if (node->type() != nullptr && !node->is_typed(cdk::TYPE_UNSPEC)) return; }
 
 //---------------------------------------------------------------------------
 
 void p6::type_checker::do_sequence_node(cdk::sequence_node *const node, int lvl) {
-  // EMPTY
+  for (size_t i = 0; i < node->size(); i++)
+    if (node->node(i)) node->node(i)->accept(this, lvl);
 }
 
 //---------------------------------------------------------------------------
@@ -23,13 +26,15 @@ void p6::type_checker::do_double_node(cdk::double_node *const node, int lvl) {
   // EMPTY
 }
 void p6::type_checker::do_balanced3_node(cdk::balanced3_node *const node, int lvl) {
-  // EMPTY
+  ASSERT_UNSPEC;
+  node->type(cdk::balanced3_type::create());
 }
 void p6::type_checker::do_posit3_node(cdk::posit3_node *const node, int lvl) {
   // EMPTY
 }
 void p6::type_checker::do_takum3_node(cdk::takum3_node *const node, int lvl) {
-  // EMPTY
+  ASSERT_UNSPEC;
+  node->type(cdk::takum3_type::create());
 }
 void p6::type_checker::do_not_node(cdk::not_node *const node, int lvl) {
   // EMPTY
@@ -56,11 +61,14 @@ void p6::type_checker::do_string_node(cdk::string_node *const node, int lvl) {
 //---------------------------------------------------------------------------
 
 void p6::type_checker::processUnaryExpression(cdk::unary_operation_node *const node, int lvl) {
-  node->argument()->accept(this, lvl + 2);
-  if (!node->argument()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in argument of unary expression");
+  // código base (simple):
+  // node->argument()->accept(this, lvl + 2);
+  // if (!node->argument()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in argument of unary expression");
 
-  // in Simple, expressions are always int
-  node->type(cdk::primitive_type::create(4, cdk::TYPE_INT));
+  // // in Simple, expressions are always int
+  // node->type(cdk::primitive_type::create(4, cdk::TYPE_INT));
+  
+  // EMPTY for EI — TYPE_INT checks do not apply to P6 (uses TYPE_BALANCED3)
 }
 
 void p6::type_checker::do_unary_minus_node(cdk::unary_minus_node *const node, int lvl) {
@@ -74,15 +82,18 @@ void p6::type_checker::do_unary_plus_node(cdk::unary_plus_node *const node, int 
 //---------------------------------------------------------------------------
 
 void p6::type_checker::processBinaryExpression(cdk::binary_operation_node *const node, int lvl) {
-  ASSERT_UNSPEC;
-  node->left()->accept(this, lvl + 2);
-  if (!node->left()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in left argument of binary expression");
+  // código base (simple):
+  // ASSERT_UNSPEC;
+  // node->left()->accept(this, lvl + 2);
+  // if (!node->left()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in left argument of binary expression");
 
-  node->right()->accept(this, lvl + 2);
-  if (!node->right()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in right argument of binary expression");
+  // node->right()->accept(this, lvl + 2);
+  // if (!node->right()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in right argument of binary expression");
 
-  // in Simple, expressions are always int
-  node->type(cdk::primitive_type::create(4, cdk::TYPE_INT));
+  // // in Simple, expressions are always int
+  // node->type(cdk::primitive_type::create(4, cdk::TYPE_INT));
+
+  // EMPTY for EI — TYPE_INT checks do not apply to P6 (uses TYPE_BALANCED3)
 }
 
 void p6::type_checker::do_add_node(cdk::add_node *const node, int lvl) {
