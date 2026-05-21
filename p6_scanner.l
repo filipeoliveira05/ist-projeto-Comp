@@ -115,7 +115,7 @@
 <X_STRING>\\t                   { *yylval.s += '\t'; }
 <X_STRING>\\r                   { *yylval.s += '\r'; }
 <X_STRING>\\[0-7]{1,3}  {
-  char ch = (char)strtol(yytext + 1, nullptr, 8);
+  char ch = (char)std::stoi(std::string(yytext + 1), nullptr, 8);
   if (ch == '\0') { yy_push_state(X_STRING_IGNORE); }
   else *yylval.s += ch;
 }
