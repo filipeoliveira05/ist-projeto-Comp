@@ -135,7 +135,7 @@
   /* ------------------------------------------------------------------ */
   /* Identificadores — DEPOIS das palavras-chave                         */
   /* ------------------------------------------------------------------ */
-[A-Za-z][A-Za-z0-9_]*  { yylval.s = new std::string(yytext); return tIDENTIFIER; }
+[A-Za-z][A-Za-z0-9]*  { yylval.s = new std::string(yytext); return tIDENTIFIER; }
 
   /* ------------------------------------------------------------------ */
   /* Operadores multi-caracter — ANTES dos single-char                   */
