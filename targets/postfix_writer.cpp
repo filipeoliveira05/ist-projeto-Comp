@@ -179,10 +179,10 @@ void p6::postfix_writer::do_assignment_node(cdk::assignment_node * const node, i
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_program_node(p6::program_node * const node, int lvl) {
-  // Note that Simple doesn't have functions. Thus, it doesn't need
-  // a function node. However, it must start in the main function.
-  // The ProgramNode (representing the whole program) doubles as a
-  // main function node.
+  // The program node acts as the main function. P6 programs must start
+  // in _main (mandated by RTS). The implicit return type is binary int
+  // (cdk::TYPE_INT, 32 bits) — not balanced3 — since _main returns to the OS.
+  // For EF: expand to handle local variable allocation (ENTER > 0).
 
   // generate the main function (RTS mandates that its name be "_main")
   _pf.TEXT();
