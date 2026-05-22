@@ -61,14 +61,9 @@ void p6::type_checker::do_string_node(cdk::string_node *const node, int lvl) {
 //---------------------------------------------------------------------------
 
 void p6::type_checker::processUnaryExpression(cdk::unary_operation_node *const node, int lvl) {
-  // código base (simple):
-  // node->argument()->accept(this, lvl + 2);
-  // if (!node->argument()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in argument of unary expression");
-
-  // // in Simple, expressions are always int
-  // node->type(cdk::primitive_type::create(4, cdk::TYPE_INT));
-  
-  // EMPTY for EI — TYPE_INT checks do not apply to P6 (uses TYPE_BALANCED3)
+  ASSERT_UNSPEC;
+  node->argument()->accept(this, lvl + 2);
+  node->type(node->argument()->type());
 }
 
 void p6::type_checker::do_unary_minus_node(cdk::unary_minus_node *const node, int lvl) {
@@ -82,18 +77,10 @@ void p6::type_checker::do_unary_plus_node(cdk::unary_plus_node *const node, int 
 //---------------------------------------------------------------------------
 
 void p6::type_checker::processBinaryExpression(cdk::binary_operation_node *const node, int lvl) {
-  // código base (simple):
-  // ASSERT_UNSPEC;
-  // node->left()->accept(this, lvl + 2);
-  // if (!node->left()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in left argument of binary expression");
-
-  // node->right()->accept(this, lvl + 2);
-  // if (!node->right()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in right argument of binary expression");
-
-  // // in Simple, expressions are always int
-  // node->type(cdk::primitive_type::create(4, cdk::TYPE_INT));
-
-  // EMPTY for EI — TYPE_INT checks do not apply to P6 (uses TYPE_BALANCED3)
+  ASSERT_UNSPEC;
+  node->left()->accept(this, lvl + 2);
+  node->right()->accept(this, lvl + 2);
+  node->type(node->left()->type());
 }
 
 void p6::type_checker::do_add_node(cdk::add_node *const node, int lvl) {
@@ -166,13 +153,8 @@ void p6::type_checker::do_assignment_node(cdk::assignment_node *const node, int 
     node->lvalue()->accept(this, lvl);  //DAVID: bah!
   }
 
-  if (!node->lvalue()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in left argument of assignment expression");
-
   node->rvalue()->accept(this, lvl + 2);
-  if (!node->rvalue()->is_typed(cdk::TYPE_INT)) throw std::string("wrong type in right argument of assignment expression");
-
-  // in Simple, expressions are always int
-  node->type(cdk::primitive_type::create(4, cdk::TYPE_INT));
+  node->type(node->lvalue()->type());
 }
 
 //---------------------------------------------------------------------------
