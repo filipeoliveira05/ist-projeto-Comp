@@ -21,3 +21,6 @@ p6
 
 # Compilers from previous years
 /compiladores-exemplos
+
+# Local test script
+test-local.sh
