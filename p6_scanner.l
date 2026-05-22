@@ -84,20 +84,25 @@
     if      (*p == '+') val += 1;
     else if (*p == '-') val -= 1;
     /* '0' contribui 0 */
+    if (val > 1162261467LL || val < -1162261467LL) yyerror("integer overflow");
   }
   yylval.b = new cdk::balanced3_type::value_type(val);
   return tINTEGER;
 }
 
 "0"[0-8]+  {
-  yylval.b = new cdk::balanced3_type::value_type(std::stoll(yytext, nullptr, 9));
+  try {
+    yylval.b = new cdk::balanced3_type::value_type(std::stoll(yytext, nullptr, 9));
+  } catch (std::out_of_range&) { yyerror("integer overflow"); }
   return tINTEGER;
 }
 
 "0"[0-9]+  { yyerror("invalid base-9 literal: digit out of range"); }
 
 [1-9][0-9]*|"0"  {
-  yylval.b = new cdk::balanced3_type::value_type(std::stoll(yytext, nullptr, 10));
+  try {
+    yylval.b = new cdk::balanced3_type::value_type(std::stoll(yytext, nullptr, 10));
+  } catch (std::out_of_range&) { yyerror("integer overflow"); }
   return tINTEGER;
 }
 
