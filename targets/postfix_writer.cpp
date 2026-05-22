@@ -241,7 +241,7 @@ void p6::postfix_writer::do_print_node(p6::print_node * const node, int lvl) {
 
   node->arguments()->accept(this, lvl);
   if (node->newline()) _pf.CALL("println");
-  // TODO Entrega Intermédia: iterar por cada argumento e chamar printi/prints conforme o tipo
+  // TODO Entrega Final: iterar por cada argumento e chamar printi/prints conforme o tipo, depois _pf.TRASH(4)
 
 }
 
