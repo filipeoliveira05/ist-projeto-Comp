@@ -121,7 +121,11 @@ decl
       { $$ = new p6::function_declaration_node(LINE, tEXTERN, $2, *$3); delete $3; }
     | tIDENTIFIER '(' opt_parameters ')' tARROW ret_type block
       { $$ = new p6::function_definition_node(LINE, 0, $6, *$1, $3, $7); delete $1; }
+    | tIDENTIFIER '(' opt_parameters ')' tARROW ret_type block ';'
+      { $$ = new p6::function_definition_node(LINE, 0, $6, *$1, $3, $7); delete $1; }
     | tPUBLIC tIDENTIFIER '(' opt_parameters ')' tARROW ret_type block
+      { $$ = new p6::function_definition_node(LINE, tPUBLIC, $7, *$2, $4, $8); delete $2; }
+    | tPUBLIC tIDENTIFIER '(' opt_parameters ')' tARROW ret_type block ';'
       { $$ = new p6::function_definition_node(LINE, tPUBLIC, $7, *$2, $4, $8); delete $2; }
     ;
 
