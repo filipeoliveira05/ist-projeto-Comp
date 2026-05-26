@@ -191,7 +191,7 @@ void p6::postfix_writer::do_program_node(p6::program_node * const node, int lvl)
   _pf.LABEL("_main");
   _pf.ENTER(0);  // Simple doesn't implement local variables
 
-  node->body()->accept(this, lvl);
+  node->block()->accept(this, lvl);
 
   // end the main function
   _pf.INT(0);
