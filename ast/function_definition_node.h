@@ -1,12 +1,13 @@
 #pragma once
 
-#include <string>
 #include <memory>
 #include <vector>
-#include <cdk/ast/basic_node.h>
+#include <string>
+#include <cdk/ast/typed_node.h>
 #include <cdk/ast/sequence_node.h>
+#include <cdk/types/basic_type.h>
 #include <cdk/types/functional_type.h>
-#include "ast/variable_declaration_node.h"
+#include "ast/block_node.h"
 
 namespace p6 {
 
@@ -17,44 +18,41 @@ namespace p6 {
    * function_node. Unlike TIL, P6 functions are always named (never anonymous)
    * and are not expressions - the name is the function's direct address/label.
    */
-  class function_definition_node : public cdk::basic_node {
+  class function_definition_node : public cdk::typed_node {
     int _qualifier;
-    std::shared_ptr<cdk::basic_type> _type;  // cdk::functional_type
-    std::string _name;
-    cdk::sequence_node *_parameters;
-    cdk::basic_node *_body;
+    std::string _identifier;
+    cdk::sequence_node *_arguments;
+    p6::block_node *_block;
 
   public:
     function_definition_node(int lineno, int qualifier,
                              std::shared_ptr<cdk::basic_type> ret_type,
-                             const std::string &name,
-                             cdk::sequence_node *parameters,
-                             cdk::basic_node *body) :
-        cdk::basic_node(lineno), _qualifier(qualifier),
-        _name(name), _parameters(parameters), _body(body) {
+                             const std::string &identifier,
+                             cdk::sequence_node *arguments,
+                             p6::block_node *block) :
+        cdk::typed_node(lineno), _qualifier(qualifier),
+        _identifier(identifier), _arguments(arguments), _block(block) {
       std::vector<std::shared_ptr<cdk::basic_type>> inputs;
-      if (_parameters) {
-        for (size_t i = 0; i < _parameters->size(); i++)
-          inputs.push_back(dynamic_cast<p6::variable_declaration_node *>(_parameters->node(i))->type());
+      for (size_t i = 0; i < _arguments->size(); i++) {
+        auto arg = dynamic_cast<cdk::typed_node *>(_arguments->node(i));
+        inputs.push_back(arg->type());
       }
-      _type = cdk::functional_type::create(inputs, ret_type);
+      type(cdk::functional_type::create(inputs, ret_type));
     }
 
     int qualifier() { return _qualifier; }
 
-    std::shared_ptr<cdk::basic_type> type() { return _type; }
+    const std::string &identifier() const { return _identifier; }
 
-    std::shared_ptr<cdk::basic_type> return_type() {
-      return std::dynamic_pointer_cast<cdk::functional_type>(_type)->output(0);
+    cdk::sequence_node *arguments() { return _arguments; }
+
+    cdk::typed_node *argument(size_t ax) {
+      return dynamic_cast<cdk::typed_node *>(_arguments->node(ax));
     }
 
-    const std::string &name() { return _name; }
+    p6::block_node *block() { return _block; }
 
-    cdk::sequence_node *parameters() { return _parameters; }
-
-    cdk::basic_node *body() { return _body; }
-
-    void accept(basic_ast_visitor *sp, int level) { sp->do_function_definition_node(this, level); }
+    void accept(basic_ast_visitor *sp, int level) override { sp->do_function_definition_node(this, level); }
 
   };
 

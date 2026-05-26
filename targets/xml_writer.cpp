@@ -316,13 +316,13 @@ void p6::xml_writer::do_variable_declaration_node(p6::variable_declaration_node 
 }
 void p6::xml_writer::do_function_definition_node(p6::function_definition_node * const node, int lvl) {
   os() << std::string(lvl, ' ') << "<" << node->label()
-       << " name='" << node->name()
+       << " name='" << node->identifier()
        << "' qualifier='" << qualifier_name(node->qualifier())
        << "' type='" << cdk::to_string(node->type()) << "'>" << std::endl;
-  openTag("parameters", lvl + 2);
-  if (node->parameters()) node->parameters()->accept(this, lvl + 4);
-  closeTag("parameters", lvl + 2);
-  node->body()->accept(this, lvl + 2);
+  openTag("arguments", lvl + 2);
+  node->arguments()->accept(this, lvl + 4);
+  closeTag("arguments", lvl + 2);
+  node->block()->accept(this, lvl + 2);
   closeTag(node, lvl);
 }
 void p6::xml_writer::do_function_declaration_node(p6::function_declaration_node * const node, int lvl) {
