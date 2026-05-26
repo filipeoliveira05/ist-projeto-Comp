@@ -356,7 +356,7 @@ parameters
     ;
 
 opt_parameters
-    : /* empty */   { $$ = nullptr; }
+    : /* empty */   { $$ = new cdk::sequence_node(LINE); }
     | parameters    { $$ = $1; }
     ;
 
