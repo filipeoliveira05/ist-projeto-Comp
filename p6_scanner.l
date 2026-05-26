@@ -62,7 +62,7 @@
 "end"                     return tEND;
 
   /* ------------------------------------------------------------------ */
-  /* Literais reais — ANTES dos inteiros (evita 4E2 → int+id)            */
+  /* Literais reais - ANTES dos inteiros (evita 4E2 → int+id)            */
   /* ------------------------------------------------------------------ */
 [0-9]+[Ee][+-]?[0-9]+  {
   yylval.t = new cdk::takum3_type::value_type(yytext);
@@ -133,12 +133,12 @@
 <X_STRING_IGNORE>.        { /* descartar */ }
 
   /* ------------------------------------------------------------------ */
-  /* Identificadores — DEPOIS das palavras-chave                         */
+  /* Identificadores - DEPOIS das palavras-chave                         */
   /* ------------------------------------------------------------------ */
 [A-Za-z][A-Za-z0-9]*  { yylval.s = new std::string(yytext); return tIDENTIFIER; }
 
   /* ------------------------------------------------------------------ */
-  /* Operadores multi-caracter — ANTES dos single-char                   */
+  /* Operadores multi-caracter - ANTES dos single-char                   */
   /* ------------------------------------------------------------------ */
 "->"    return tARROW;
 "!!"    return tPRINTLN;

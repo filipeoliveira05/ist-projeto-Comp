@@ -181,7 +181,7 @@ void p6::postfix_writer::do_assignment_node(cdk::assignment_node * const node, i
 void p6::postfix_writer::do_program_node(p6::program_node * const node, int lvl) {
   // The program node acts as the main function. P6 programs must start
   // in _main (mandated by RTS). The implicit return type is binary int
-  // (cdk::TYPE_INT, 32 bits) — not balanced3 — since _main returns to the OS.
+  // (cdk::TYPE_INT, 32 bits) - not balanced3 - since _main returns to the OS.
   // For EF: expand to handle local variable allocation (ENTER > 0).
 
   // generate the main function (RTS mandates that its name be "_main")
@@ -212,13 +212,13 @@ void p6::postfix_writer::do_evaluation_node(p6::evaluation_node * const node, in
   ASSERT_SAFE_EXPRESSIONS;
   node->argument()->accept(this, lvl); // determine the value
   if (node->argument()->type() == nullptr) {
-    // void expression or untyped (e.g., void function call) — nothing to trash
+    // void expression or untyped (e.g., void function call) - nothing to trash
   } else if (node->argument()->is_typed(cdk::TYPE_INT)) {
     _pf.TRASH(4); // delete the evaluated value
   } else if (node->argument()->is_typed(cdk::TYPE_STRING)) {
     _pf.TRASH(4); // delete the evaluated value's address
   } else {
-    // other types (e.g., pointer, real) — nothing to trash
+    // other types (e.g., pointer, real) - nothing to trash
   }
 }
 

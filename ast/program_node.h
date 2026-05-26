@@ -9,7 +9,7 @@ namespace p6 {
    * Class for describing program nodes (begin ... end).
    * The program is the "main function" of a P6 compilation unit: it is a
    * function_definition_node with no parameters, whose return type is binary
-   * int (cdk::TYPE_INT, 4 bytes) — the value returned to the OS — and whose
+   * int (cdk::TYPE_INT, 4 bytes) - the value returned to the OS - and whose
    * label is "_main" (mandated by the RTS). Inheriting from
    * function_definition_node allows the type_checker to use the same mechanism
    * to set the "current function" context, so that do_return_node can verify
