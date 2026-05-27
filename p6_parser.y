@@ -56,7 +56,7 @@
 %type<s>          string
 %type<lvalue>     lvalue
 %type<block>      block
-%type<type>       type func_type void_type ret_type
+%type<type>       type func_type void_type void_ptr_type ret_type
 %type<types>      type_list
 
 %nonassoc tLOWER_THAN_ASSIGN
@@ -176,12 +176,18 @@ type
     : tINT_TYPE        { $$ = cdk::balanced3_type::create(); }
     | tREAL_TYPE       { $$ = cdk::takum3_type::create(); }
     | tSTRING_TYPE     { $$ = cdk::primitive_type::create(4, cdk::TYPE_STRING); }
-    | '[' ret_type ']' { $$ = cdk::reference_type::create(4, $2); }
+    | '[' type ']'     { $$ = cdk::reference_type::create(4, $2); }
+    | void_ptr_type    { $$ = $1; }
     | func_type        { $$ = $1; }
     ;
 
 void_type
     : tVOID_TYPE { $$ = cdk::primitive_type::create(0, cdk::TYPE_VOID); }
+    ;
+
+void_ptr_type
+    : '[' void_type     ']' { $$ = cdk::reference_type::create(4, $2); }
+    | '[' void_ptr_type ']' { $$ = cdk::reference_type::create(4, $2); }
     ;
 
 ret_type
