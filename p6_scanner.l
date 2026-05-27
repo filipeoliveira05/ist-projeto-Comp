@@ -97,7 +97,7 @@
   return tINTEGER;
 }
 
-"0"[0-8]+  {
+"0"[1-8][0-8]*  {
   static const long long B3MAX = 6078832729528464400LL;
   try {
     long long v = std::stoll(yytext, nullptr, 9);
@@ -107,7 +107,7 @@
   return tINTEGER;
 }
 
-"0"[0-9]+  { yyerror("invalid base-9 literal: digit out of range"); }
+"0"[0-9]+  { yyerror("invalid integer literal"); }
 
 [1-9][0-9]*|"0"  {
   static const long long B3MAX = 6078832729528464400LL;
