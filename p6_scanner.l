@@ -3,6 +3,7 @@
 %{
 // make relevant includes before including the parser's tab file
 #include <string>
+#include <climits>
 #include <cdk/ast/sequence_node.h>
 #include <cdk/ast/expression_node.h>
 #include <cdk/ast/lvalue_node.h>
@@ -77,22 +78,31 @@
   /* ------------------------------------------------------------------ */
   /* Literais inteiros (ternário balanceado > base-9 > decimal)          */
   /* ------------------------------------------------------------------ */
+
+  /* Limite de 40 trits: (3^40 - 1) / 2 = 6078832729528464400          */
+  /* Pre-guard: B3MAX/3 = 2026277576509488133 garante que val*3 nunca   */
+  /* excede B3MAX dentro do loop, sem UB de overflow de long long.      */
+
 "0t"[+0-]+  {
+  static const long long B3MAX = 6078832729528464400LL;
   long long val = 0;
   for (const char *p = yytext + 2; *p; p++) {
+    if (val > B3MAX / 3 || val < -(B3MAX / 3))
+      yyerror("integer overflow");
     val *= 3;
     if      (*p == '+') val += 1;
     else if (*p == '-') val -= 1;
-    /* '0' contribui 0 */
-    if (val > 1162261467LL || val < -1162261467LL) yyerror("integer overflow");
   }
   yylval.b = new cdk::balanced3_type::value_type(val);
   return tINTEGER;
 }
 
 "0"[0-8]+  {
+  static const long long B3MAX = 6078832729528464400LL;
   try {
-    yylval.b = new cdk::balanced3_type::value_type(std::stoll(yytext, nullptr, 9));
+    long long v = std::stoll(yytext, nullptr, 9);
+    if (v > B3MAX) yyerror("integer overflow");
+    yylval.b = new cdk::balanced3_type::value_type(v);
   } catch (std::out_of_range&) { yyerror("integer overflow"); }
   return tINTEGER;
 }
@@ -100,8 +110,11 @@
 "0"[0-9]+  { yyerror("invalid base-9 literal: digit out of range"); }
 
 [1-9][0-9]*|"0"  {
+  static const long long B3MAX = 6078832729528464400LL;
   try {
-    yylval.b = new cdk::balanced3_type::value_type(std::stoll(yytext, nullptr, 10));
+    long long v = std::stoll(yytext, nullptr, 10);
+    if (v > B3MAX) yyerror("integer overflow");
+    yylval.b = new cdk::balanced3_type::value_type(v);
   } catch (std::out_of_range&) { yyerror("integer overflow"); }
   return tINTEGER;
 }
@@ -120,9 +133,10 @@
 <X_STRING>\\t                   { *yylval.s += '\t'; }
 <X_STRING>\\r                   { *yylval.s += '\r'; }
 <X_STRING>\\[0-7]{1,3}  {
-  char ch = (char)std::stoi(std::string(yytext + 1), nullptr, 8);
-  if (ch == '\0') { yy_push_state(X_STRING_IGNORE); }
-  else *yylval.s += ch;
+  int oval = std::stoi(std::string(yytext + 1), nullptr, 8);
+  if (oval > 255) yyerror("octal escape sequence out of range");
+  else if (oval == 0) { yy_push_state(X_STRING_IGNORE); }
+  else *yylval.s += (char)oval;
 }
 <X_STRING>\\.                   { *yylval.s += yytext[1]; }
 <X_STRING>.                     { *yylval.s += yytext[0]; }
