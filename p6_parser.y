@@ -73,7 +73,7 @@
 %left '*' '/' '%'
 %nonassoc '~'
 %nonassoc tUNARY '?'
-%nonassoc '[' tSIZEOF
+%nonassoc '['
 
 %{
 //-- The rules below will be included in yyparse, the main parsing function.
