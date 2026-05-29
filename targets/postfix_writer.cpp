@@ -496,18 +496,55 @@ void p6::postfix_writer::do_block_node(p6::block_node * const node, int lvl) {
   _symtab.pop();
 }
 void p6::postfix_writer::do_stop_node(p6::stop_node * const node, int lvl) {
+  // stop N: saltar para o end_label do N-ésimo loop envolvente (second = end_label)
   int idx = (int)_loopLabels.size() - node->level();
   _pf.JMP(mklbl(_loopLabels[idx].second));
 }
 void p6::postfix_writer::do_next_node(p6::next_node * const node, int lvl) {
+  // next N: saltar para o test_label do N-ésimo loop envolvente (first = test_label)
   int idx = (int)_loopLabels.size() - node->level();
   _pf.JMP(mklbl(_loopLabels[idx].first));
 }
 void p6::postfix_writer::do_return_node(p6::return_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  if (node->retval()) {
+    node->retval()->accept(this, lvl + 2);  // avaliar UMA VEZ
+    auto functype = cdk::functional_type::cast(_function->type());
+    auto rettype = functype->output(0);
+    // B2T implícita se retval é balanced3 mas o retorno esperado é takum3:
+    if (rettype->name() == cdk::TYPE_TAKUM3 && node->retval()->is_typed(cdk::TYPE_BALANCED3))
+      _pf.B2T();
+    if (rettype->name() == cdk::TYPE_BALANCED3) {
+      _pf.STFVAL64I();
+    } else if (rettype->name() == cdk::TYPE_TAKUM3) {
+      // Convenção sret: hidden ptr está em [EBP+8] (LOCAL(8))
+      _pf.LOCAL(8);
+      _pf.STTAKUM3();
+    } else if (rettype->name() == cdk::TYPE_INT || rettype->name() == cdk::TYPE_POINTER ||
+               rettype->name() == cdk::TYPE_STRING) {
+      _pf.STFVAL32I();
+    }
+    // void: nada
+  }
+  _pf.JMP(_currentBodyRetLabel);
 }
 void p6::postfix_writer::do_input_node(p6::input_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  if (node->is_typed(cdk::TYPE_BALANCED3)) {
+    _functions_to_declare.insert("balanced3_read");
+    _pf.CALL("balanced3_read");
+    _pf.LDFVAL64I();  // resultado via registo de retorno 64-bit
+  } else if (node->is_typed(cdk::TYPE_TAKUM3)) {
+    // takum3_read(takum3_t *result): convenção sret
+    _functions_to_declare.insert("takum3_read");
+    _offset -= 16;   // reservar 16 bytes para o resultado no frame
+    int tmp = _offset;
+    _pf.LOCAL(tmp);  // push ponteiro para o espaço reservado
+    _pf.CALL("takum3_read");
+    _pf.TRASH(4);    // limpar o argumento ponteiro
+    _pf.LOCAL(tmp);  // recarregar o endereço
+    _pf.LDTAKUM3();  // carregar os 16 bytes
+  }
 }
 void p6::postfix_writer::do_null_node(p6::null_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
@@ -517,19 +554,99 @@ void p6::postfix_writer::do_null_node(p6::null_node * const node, int lvl) {
     _pf.SINT(0);  // ponteiro nulo em DATA segment
 }
 void p6::postfix_writer::do_address_of_node(p6::address_of_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  // do_variable_node já deixa o endereço na pilha (ADDR ou LOCAL).
+  // Para address_of, apenas propagar - não fazer LDINT.
+  node->lvalue()->accept(this, lvl);
 }
 void p6::postfix_writer::do_sizeof_node(p6::sizeof_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  // sizeof NÃO avalia a expressão - usa apenas o tipo resolvido pelo type_checker.
+  _pf.BALANCED3(cdk::balanced3_type::value_type((long long)node->argument()->type()->size()));
 }
 void p6::postfix_writer::do_stack_alloc_node(p6::stack_alloc_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  node->argument()->accept(this, lvl);  // N (número de elementos), tipo balanced3 (8B)
+  _pf.B2I();                             // converter balanced3 → int32 (necessário para ALLOC)
+  // Calcular tamanho de cada elemento (pode ter sido propagado em do_assignment_node):
+  auto ref_type = cdk::reference_type::cast(node->type());
+  if (ref_type && ref_type->referenced()) {
+    size_t elem_size = ref_type->referenced()->size();
+    if (elem_size == 0) elem_size = 1;  // salvaguarda: [void]* → 1 byte/elem
+    if (elem_size > 1) {
+      _pf.INT((int)elem_size);
+      _pf.MUL();
+    }
+  }
+  _pf.ALLOC();
+  _pf.SP();
 }
 void p6::postfix_writer::do_index_node(p6::index_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  auto elem_type = cdk::reference_type::cast(node->base()->type())->referenced();
+  size_t elem_size = elem_type->size();
+  if (elem_size == 0) elem_size = 1;   // [void]* → aritmética em bytes
+  node->base()->accept(this, lvl);     // endereço base (4 bytes - ponteiro)
+  node->index()->accept(this, lvl);    // índice (balanced3, 8 bytes)
+  _pf.B2I();                           // converte balanced3 → int32 (obrigatório pelo manual)
+  _pf.INT((int)elem_size);             // tamanho do elemento em bytes
+  _pf.MUL();                           // índice * elem_size (int32)
+  _pf.ADD();                           // base + deslocamento (aritmética de ponteiros 32-bit)
 }
 void p6::postfix_writer::do_function_call_node(p6::function_call_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  size_t argsSize = 0;
+
+  // Para funções que retornam takum3: reservar resultado no frame do caller (sret).
+  int result_offset = 0;
+  bool returns_takum3 = node->is_typed(cdk::TYPE_TAKUM3);
+  if (returns_takum3) {
+    _offset -= 16;
+    result_offset = _offset;
+  }
+
+  // Emitir argumentos da direita para a esquerda (convenção cdecl):
+  if (node->arguments()) {
+    auto sym = _symtab.find(node->name());
+    auto functype = sym ? cdk::functional_type::cast(sym->type()) : nullptr;
+    for (int ax = (int)node->arguments()->size() - 1; ax >= 0; ax--) {
+      auto arg = dynamic_cast<cdk::expression_node*>(node->arguments()->node(ax));
+      arg->accept(this, lvl + 2);
+      // B2T implícita se o arg é balanced3 mas o param esperado é takum3:
+      if (functype) {
+        auto expected = functype->input(ax);
+        if (expected->name() == cdk::TYPE_TAKUM3 && arg->is_typed(cdk::TYPE_BALANCED3))
+          _pf.B2T();
+        argsSize += expected->size();
+      } else {
+        argsSize += arg->type()->size();
+      }
+    }
+  }
+
+  // Para funções sret: empurrar hidden ptr como último argumento:
+  if (returns_takum3) {
+    _pf.LOCAL(result_offset);
+    argsSize += 4;
+  }
+
+  // Registar como extern se necessário:
+  _functions_to_declare.insert(node->name());
+
+  _pf.CALL(node->name());
+  if (argsSize != 0) _pf.TRASH((int)argsSize);
+
+  // Carregar valor de retorno:
+  if (node->is_typed(cdk::TYPE_BALANCED3)) {
+    _pf.LDFVAL64I();
+  } else if (returns_takum3) {
+    _pf.LOCAL(result_offset);
+    _pf.LDTAKUM3();
+  } else if (node->is_typed(cdk::TYPE_INT) || node->is_typed(cdk::TYPE_STRING) ||
+             node->is_typed(cdk::TYPE_POINTER)) {
+    _pf.LDFVAL32I();
+  }
+  // void: nada
 }
 void p6::postfix_writer::do_variable_declaration_node(p6::variable_declaration_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
@@ -547,7 +664,7 @@ void p6::postfix_writer::do_variable_declaration_node(p6::variable_declaration_n
     offset = _offset;
     _offset += typesize;
   }
-  // else: global — offset = 0
+  // else: global - offset = 0
 
   // Registar o offset no símbolo (para do_variable_node saber usar LOCAL vs ADDR):
   auto symbol = new_symbol();
@@ -607,8 +724,53 @@ void p6::postfix_writer::do_variable_declaration_node(p6::variable_declaration_n
   // _inFunctionArgs: apenas registar offset; não emitir código
 }
 void p6::postfix_writer::do_function_definition_node(p6::function_definition_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+
+  _function = new_symbol();
+  reset_new_symbol();
+
+  _currentBodyRetLabel = mklbl(++_lbl);
+
+  // Se a função retorna takum3: convenção sret - args começam em +12; senão +8.
+  auto functype = cdk::functional_type::cast(node->type());
+  bool returns_takum3 = functype->output(0)->name() == cdk::TYPE_TAKUM3;
+  _offset = returns_takum3 ? 12 : 8;
+
+  _symtab.push();  // scope para os argumentos formais
+
+  _inFunctionArgs = true;
+  if (node->arguments()) {
+    for (size_t ix = 0; ix < node->arguments()->size(); ix++)
+      node->arguments()->node(ix)->accept(this, 0);
+  }
+  _inFunctionArgs = false;
+
+  _pf.TEXT();
+  _pf.ALIGN();
+  if (node->qualifier() == tPUBLIC)
+    _pf.GLOBAL(node->identifier(), _pf.FUNC());
+  _pf.LABEL(node->identifier());
+
+  // Pré-calcular o tamanho das variáveis locais (frame_size_calculator recursivo):
+  frame_size_calculator lsc(_compiler, _symtab);
+  node->accept(&lsc, lvl);
+  _pf.ENTER(lsc.localsize());
+
+  // Visitar o corpo; offset começa em 0 e decrementa para cada local:
+  _offset = 0;
+  _inFunctionBody = true;
+  node->block()->accept(this, lvl + 4);
+  _inFunctionBody = false;
+
+  _pf.LABEL(_currentBodyRetLabel);
+  _pf.LEAVE();
+  _pf.RET();
+
+  _symtab.pop();  // fechar scope dos argumentos
+  _function = nullptr;
 }
 void p6::postfix_writer::do_function_declaration_node(p6::function_declaration_node * const node, int lvl) {
-  // EMPTY
+  // tFORWARD = "definida noutro módulo" → EXTERN, não GLOBAL.
+  // tPUBLIC numa declaração sem corpo: tratar igual a forward/extern.
+  _functions_to_declare.insert(node->identifier());
 }
