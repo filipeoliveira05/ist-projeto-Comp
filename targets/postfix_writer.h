@@ -1,7 +1,14 @@
 #pragma once
 
 #include "targets/basic_ast_visitor.h"
+#include "targets/symbol.h"
+#include "targets/frame_size_calculator.h"
 
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+#include <memory>
 #include <sstream>
 #include <cdk/emitters/basic_postfix_emitter.h>
 
@@ -14,6 +21,27 @@ namespace p6 {
     cdk::symbol_table<p6::symbol> &_symtab;
     cdk::basic_postfix_emitter &_pf;
     int _lbl;
+
+    // Label (string) do ponto de epílogo da função actual.
+    std::string _currentBodyRetLabel;
+
+    // Pilha de (test_label, end_label) para loops while aninhados.
+    std::vector<std::pair<int,int>> _loopLabels;
+
+    // Offset corrente para declarações de variáveis:
+    //   - argumentos: começa em 8 (ou 12 se retorno takum3), incrementa
+    //   - locais:     começa em 0, decrementa (fica negativo)
+    int _offset = 0;
+
+    // Flags de contexto para do_variable_declaration_node distinguir global/arg/local.
+    bool _inFunctionBody = false;
+    bool _inFunctionArgs = false;
+
+    // Símbolo da função a ser actualmente gerada (nullptr no nível global).
+    std::shared_ptr<p6::symbol> _function;
+
+    // Conjunto de nomes de funções extern/forward a declarar no fim do .asm.
+    std::set<std::string> _functions_to_declare;
 
   public:
     postfix_writer(std::shared_ptr<cdk::compiler> compiler, cdk::symbol_table<p6::symbol> &symtab,

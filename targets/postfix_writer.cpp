@@ -3,6 +3,12 @@
 #include "targets/type_checker.h"
 #include "targets/postfix_writer.h"
 #include ".auto/all_nodes.h"  // all_nodes.h is automatically generated
+#include <cdk/types/balanced3_type.h>
+#include <cdk/types/takum3_type.h>
+#include <cdk/types/reference_type.h>
+#include <cdk/types/functional_type.h>
+// must come after other #includes (defines tPUBLIC, tEXTERN, tFORWARD, etc.)
+#include "p6_parser.tab.h"
 
 //---------------------------------------------------------------------------
 
@@ -16,22 +22,52 @@ void p6::postfix_writer::do_double_node(cdk::double_node * const node, int lvl) 
   // EMPTY
 }
 void p6::postfix_writer::do_balanced3_node(cdk::balanced3_node * const node, int lvl) {
-  // EMPTY
+  if (_inFunctionBody || _inFunctionArgs)
+    _pf.BALANCED3(node->value());  // push 8-byte balanced3 literal (TEXT)
+  else
+    _pf.SBALANCED3(node->value()); // emit raw balanced3 value (DATA)
 }
 void p6::postfix_writer::do_posit3_node(cdk::posit3_node * const node, int lvl) {
   // EMPTY
 }
 void p6::postfix_writer::do_takum3_node(cdk::takum3_node * const node, int lvl) {
-  // EMPTY
+  if (_inFunctionBody || _inFunctionArgs)
+    _pf.TAKUM3(node->value());  // push 16-byte takum3 literal (TEXT)
+  else
+    _pf.STAKUM3(node->value()); // emit raw takum3 value (DATA)
 }
 void p6::postfix_writer::do_not_node(cdk::not_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  node->argument()->accept(this, lvl);
+  _pf.KNOT();
 }
 void p6::postfix_writer::do_and_node(cdk::and_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  int lbl_sc = ++_lbl, lbl_end = ++_lbl;
+  node->left()->accept(this, lvl);   // push 8-byte balanced3
+  _pf.DUP64();                        // [L8, L8]
+  _pf.B2I();                          // [L8, L_i32]
+  _pf.INT(0);                         // [L8, L_i32, 0]
+  _pf.JLT(mklbl(lbl_sc));            // se L_i32 < 0 (False): short-circuit; stack: [L8]
+  node->right()->accept(this, lvl);  // [L8, R8] (só se não saltou)
+  _pf.KAND();                         // [min(L8,R8)]
+  _pf.JMP(mklbl(lbl_end));
+  _pf.LABEL(mklbl(lbl_sc));          // short-circuit: resultado é left (False)
+  _pf.LABEL(mklbl(lbl_end));
 }
 void p6::postfix_writer::do_or_node(cdk::or_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  int lbl_sc = ++_lbl, lbl_end = ++_lbl;
+  node->left()->accept(this, lvl);   // push 8-byte balanced3
+  _pf.DUP64();                        // [L8, L8]
+  _pf.B2I();                          // [L8, L_i32]
+  _pf.INT(0);                         // [L8, L_i32, 0]
+  _pf.JGT(mklbl(lbl_sc));            // se L_i32 > 0 (True): short-circuit; stack: [L8]
+  node->right()->accept(this, lvl);  // [L8, R8]
+  _pf.KOR();                          // [max(L8,R8)]
+  _pf.JMP(mklbl(lbl_end));
+  _pf.LABEL(mklbl(lbl_sc));          // short-circuit: resultado é left (True)
+  _pf.LABEL(mklbl(lbl_end));
 }
 
 //---------------------------------------------------------------------------
@@ -66,8 +102,13 @@ void p6::postfix_writer::do_string_node(cdk::string_node * const node, int lvl) 
 
 void p6::postfix_writer::do_unary_minus_node(cdk::unary_minus_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->argument()->accept(this, lvl); // determine the value
-  _pf.NEG(); // 2-complement
+  node->argument()->accept(this, lvl + 2); // determine the value
+  if (node->is_typed(cdk::TYPE_BALANCED3))
+    _pf.BNEG();
+  else if (node->is_typed(cdk::TYPE_TAKUM3))
+    _pf.TNEG();
+  else
+    _pf.NEG();  // binary int32 (raramente usado em P6)
 }
 
 void p6::postfix_writer::do_unary_plus_node(cdk::unary_plus_node * const node, int lvl) {
@@ -77,103 +118,233 @@ void p6::postfix_writer::do_unary_plus_node(cdk::unary_plus_node * const node, i
 
 //---------------------------------------------------------------------------
 
+// Helper: tamanho do tipo apontado (para aritmética de ponteiros).
+// Ponteiro para void → 1 (incrementa/decrementa em uma unidade de byte).
+static int ptr_elem_size(cdk::typed_node *const ptr_node) {
+  auto ref = cdk::reference_type::cast(ptr_node->type());
+  if (ref->referenced()->name() == cdk::TYPE_VOID) return 1;
+  return (int)ref->referenced()->size();
+}
+
+// Helper para chamadas às funções RTS de comparação (balanced3_XX ou takum3_XX):
+static void emit_cmp(cdk::binary_operation_node *const node, const std::string &op,
+                     p6::postfix_writer *const writer, cdk::basic_postfix_emitter &pf, int lvl) {
+  bool wide = node->left()->is_typed(cdk::TYPE_TAKUM3) || node->right()->is_typed(cdk::TYPE_TAKUM3);
+  std::string prefix = wide ? "takum3_" : "balanced3_";
+  int arg_size = wide ? 16 : 8;
+
+  node->right()->accept(writer, lvl + 2);
+  if (wide && node->right()->is_typed(cdk::TYPE_BALANCED3)) pf.B2T();
+  node->left()->accept(writer, lvl + 2);
+  if (wide && node->left()->is_typed(cdk::TYPE_BALANCED3)) pf.B2T();
+  pf.CALL(prefix + op);
+  pf.TRASH(arg_size * 2);   // 16 para balanced3 (2×8) ou 32 para takum3 (2×16)
+  pf.LDFVAL64I();            // resultado balanced3 via registo de retorno 64-bit
+}
+
+static std::string cmp_func(cdk::binary_operation_node *const node, const std::string &op) {
+  bool wide = node->left()->is_typed(cdk::TYPE_TAKUM3) || node->right()->is_typed(cdk::TYPE_TAKUM3);
+  return (wide ? "takum3_" : "balanced3_") + op;
+}
+
 void p6::postfix_writer::do_add_node(cdk::add_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.ADD();
+
+  if (node->is_typed(cdk::TYPE_POINTER)) {
+    // Aritmética de ponteiros: ptr + balanced3 ou balanced3 + ptr
+    if (node->left()->is_typed(cdk::TYPE_POINTER)) {
+      node->left()->accept(this, lvl + 2);           // ptr (4B)
+      node->right()->accept(this, lvl + 2);          // balanced3 (8B)
+      _pf.B2I();                                     // → int32 (4B)
+      _pf.INT(ptr_elem_size(node->left()));
+      _pf.MUL();                                     // offset em bytes (4B)
+      _pf.ADD();                                     // ptr + offset (4B)
+    } else {
+      node->right()->accept(this, lvl + 2);          // ptr (4B)
+      node->left()->accept(this, lvl + 2);           // balanced3 (8B)
+      _pf.B2I();                                     // → int32 (4B)
+      _pf.INT(ptr_elem_size(node->right()));
+      _pf.MUL();                                     // offset em bytes (4B)
+      _pf.ADD();                                     // ptr + offset (4B)
+    }
+    return;
+  }
+
+  node->left()->accept(this, lvl + 2);
+  if (node->left()->is_typed(cdk::TYPE_BALANCED3) && node->is_typed(cdk::TYPE_TAKUM3)) _pf.B2T();
+  node->right()->accept(this, lvl + 2);
+  if (node->right()->is_typed(cdk::TYPE_BALANCED3) && node->is_typed(cdk::TYPE_TAKUM3)) _pf.B2T();
+  if (node->is_typed(cdk::TYPE_BALANCED3))      _pf.BADD();
+  else if (node->is_typed(cdk::TYPE_TAKUM3))    _pf.TADD();
+  else                                           _pf.ADD();
 }
 void p6::postfix_writer::do_sub_node(cdk::sub_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.SUB();
+
+  if (node->left()->is_typed(cdk::TYPE_POINTER) && node->right()->is_typed(cdk::TYPE_POINTER)) {
+    // ptr - ptr → balanced3 (número de elementos entre eles)
+    int elem = ptr_elem_size(node->left());
+    node->left()->accept(this, lvl + 2);   // left ptr (4B)
+    node->right()->accept(this, lvl + 2);  // right ptr (4B)
+    _pf.SUB();                              // diferença em bytes (int32, 4B)
+    _pf.INT(elem);
+    _pf.DIV();                              // número de elementos (int32, 4B)
+    _pf.I2B();                              // → balanced3 (8B)
+    return;
+  }
+
+  if (node->is_typed(cdk::TYPE_POINTER)) {
+    // ptr - balanced3 → ptr
+    node->left()->accept(this, lvl + 2);           // ptr (4B)
+    node->right()->accept(this, lvl + 2);          // balanced3 (8B)
+    _pf.B2I();                                     // → int32 (4B)
+    _pf.INT(ptr_elem_size(node->left()));
+    _pf.MUL();                                     // offset em bytes (4B)
+    _pf.SUB();                                     // ptr - offset (4B)
+    return;
+  }
+
+  node->left()->accept(this, lvl + 2);
+  if (node->left()->is_typed(cdk::TYPE_BALANCED3) && node->is_typed(cdk::TYPE_TAKUM3)) _pf.B2T();
+  node->right()->accept(this, lvl + 2);
+  if (node->right()->is_typed(cdk::TYPE_BALANCED3) && node->is_typed(cdk::TYPE_TAKUM3)) _pf.B2T();
+  if (node->is_typed(cdk::TYPE_BALANCED3))      _pf.BSUB();
+  else if (node->is_typed(cdk::TYPE_TAKUM3))    _pf.TSUB();
+  else                                           _pf.SUB();
 }
 void p6::postfix_writer::do_mul_node(cdk::mul_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.MUL();
+  node->left()->accept(this, lvl + 2);
+  if (node->left()->is_typed(cdk::TYPE_BALANCED3) && node->is_typed(cdk::TYPE_TAKUM3)) _pf.B2T();
+  node->right()->accept(this, lvl + 2);
+  if (node->right()->is_typed(cdk::TYPE_BALANCED3) && node->is_typed(cdk::TYPE_TAKUM3)) _pf.B2T();
+  if (node->is_typed(cdk::TYPE_BALANCED3))      _pf.BMUL();
+  else if (node->is_typed(cdk::TYPE_TAKUM3))    _pf.TMUL();
+  else                                           _pf.MUL();
 }
 void p6::postfix_writer::do_div_node(cdk::div_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.DIV();
+  node->left()->accept(this, lvl + 2);
+  if (node->left()->is_typed(cdk::TYPE_BALANCED3) && node->is_typed(cdk::TYPE_TAKUM3)) _pf.B2T();
+  node->right()->accept(this, lvl + 2);
+  if (node->right()->is_typed(cdk::TYPE_BALANCED3) && node->is_typed(cdk::TYPE_TAKUM3)) _pf.B2T();
+  if (node->is_typed(cdk::TYPE_BALANCED3))      _pf.BDIV();
+  else if (node->is_typed(cdk::TYPE_TAKUM3))    _pf.TDIV();
+  else                                           _pf.DIV();
 }
 void p6::postfix_writer::do_mod_node(cdk::mod_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.MOD();
+  node->left()->accept(this, lvl + 2);
+  node->right()->accept(this, lvl + 2);
+  if (node->is_typed(cdk::TYPE_BALANCED3))      _pf.BMOD();
+  else                                           _pf.MOD();
 }
 void p6::postfix_writer::do_lt_node(cdk::lt_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.LT();
+  _functions_to_declare.insert(cmp_func(node, "lt"));
+  emit_cmp(node, "lt", this, _pf, lvl);
 }
 void p6::postfix_writer::do_le_node(cdk::le_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.LE();
+  _functions_to_declare.insert(cmp_func(node, "le"));
+  emit_cmp(node, "le", this, _pf, lvl);
 }
 void p6::postfix_writer::do_ge_node(cdk::ge_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.GE();
+  _functions_to_declare.insert(cmp_func(node, "ge"));
+  emit_cmp(node, "ge", this, _pf, lvl);
 }
 void p6::postfix_writer::do_gt_node(cdk::gt_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.GT();
+  _functions_to_declare.insert(cmp_func(node, "gt"));
+  emit_cmp(node, "gt", this, _pf, lvl);
 }
 void p6::postfix_writer::do_ne_node(cdk::ne_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.NE();
+  if (node->left()->is_typed(cdk::TYPE_POINTER)) {
+    _functions_to_declare.insert("balanced3_ne");
+    node->right()->accept(this, lvl + 2);  // right ptr (4B)
+    _pf.I2B();                              // → balanced3 (8B)
+    node->left()->accept(this, lvl + 2);   // left ptr (4B)
+    _pf.I2B();                              // → balanced3 (8B)
+    _pf.CALL("balanced3_ne");
+    _pf.TRASH(16);
+    _pf.LDFVAL64I();
+  } else {
+    _functions_to_declare.insert(cmp_func(node, "ne"));
+    emit_cmp(node, "ne", this, _pf, lvl);
+  }
 }
 void p6::postfix_writer::do_eq_node(cdk::eq_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->left()->accept(this, lvl);
-  node->right()->accept(this, lvl);
-  _pf.EQ();
+  if (node->left()->is_typed(cdk::TYPE_POINTER)) {
+    _functions_to_declare.insert("balanced3_eq");
+    node->right()->accept(this, lvl + 2);  // right ptr (4B)
+    _pf.I2B();                              // → balanced3 (8B)
+    node->left()->accept(this, lvl + 2);   // left ptr (4B)
+    _pf.I2B();                              // → balanced3 (8B)
+    _pf.CALL("balanced3_eq");
+    _pf.TRASH(16);
+    _pf.LDFVAL64I();
+  } else {
+    _functions_to_declare.insert(cmp_func(node, "eq"));
+    emit_cmp(node, "eq", this, _pf, lvl);
+  }
 }
 
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_variable_node(cdk::variable_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  // simplified generation: all variables are global
-  _pf.ADDR(node->name());
+  const std::string &name = node->name();
+  auto symbol = _symtab.find(name);
+  if (symbol->global()) {
+    // Variável global ou extern: usar ADDR(name)
+    if (symbol->qualifier() == tEXTERN) {
+      if (_functions_to_declare.find(name) == _functions_to_declare.end()) {
+        _functions_to_declare.insert(name);
+      }
+    }
+    _pf.ADDR(name);
+  } else {
+    // Variável local (argumento ou local no frame): usar LOCAL(offset)
+    _pf.LOCAL(symbol->offset());
+  }
 }
 
 void p6::postfix_writer::do_rvalue_node(cdk::rvalue_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
   node->lvalue()->accept(this, lvl);
-  _pf.LDINT(); // depends on type size
+  if (node->is_typed(cdk::TYPE_BALANCED3))
+    _pf.LDBALANCED3();
+  else if (node->is_typed(cdk::TYPE_TAKUM3))
+    _pf.LDTAKUM3();
+  else
+    _pf.LDINT();  // string, pointer, binary int32
 }
 
 void p6::postfix_writer::do_assignment_node(cdk::assignment_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->rvalue()->accept(this, lvl); // determine the new value
-  _pf.DUP32();
-  if (new_symbol() == nullptr) {
-    node->lvalue()->accept(this, lvl); // where to store the value
+  node->rvalue()->accept(this, lvl + 2);
+  // B2T implícita se o rvalue é balanced3 mas a atribuição (lvalue) é takum3:
+  if (node->is_typed(cdk::TYPE_TAKUM3) && node->rvalue()->is_typed(cdk::TYPE_BALANCED3))
+    _pf.B2T();
+  // DUP para manter o valor na pilha como resultado da expressão de atribuição:
+  if (node->is_typed(cdk::TYPE_BALANCED3)) {
+    _pf.DUP64();
+  } else if (node->is_typed(cdk::TYPE_TAKUM3)) {
+    _pf.DUP128();
   } else {
-    _pf.DATA(); // variables are all global and live in DATA
-    _pf.ALIGN(); // make sure we are aligned
-    _pf.LABEL(new_symbol()->name()); // name variable location
-    reset_new_symbol();
-    _pf.SINT(0); // initialize it to 0 (zero)
-    _pf.TEXT(); // return to the TEXT segment
-    node->lvalue()->accept(this, lvl);  //DAVID: bah!
+    _pf.DUP32();   // string, pointer, binary int32
   }
-  _pf.STINT(); // store the value at address
+  node->lvalue()->accept(this, lvl);  // endereço do lvalue
+  if (node->is_typed(cdk::TYPE_BALANCED3)) {
+    _pf.STBALANCED3();
+  } else if (node->is_typed(cdk::TYPE_TAKUM3)) {
+    _pf.STTAKUM3();
+  } else {
+    _pf.STINT();   // string, pointer, binary int32
+  }
 }
 
 //---------------------------------------------------------------------------
@@ -182,67 +353,86 @@ void p6::postfix_writer::do_program_node(p6::program_node * const node, int lvl)
   // The program node acts as the main function. P6 programs must start
   // in _main (mandated by RTS). The implicit return type is binary int
   // (cdk::TYPE_INT, 32 bits) - not balanced3 - since _main returns to the OS.
-  // For EF: expand to handle local variable allocation (ENTER > 0).
 
-  // generate the main function (RTS mandates that its name be "_main")
+  _currentBodyRetLabel = mklbl(++_lbl);
+
   _pf.TEXT();
   _pf.ALIGN();
   _pf.GLOBAL("_main", _pf.FUNC());
   _pf.LABEL("_main");
-  _pf.ENTER(0);  // Simple doesn't implement local variables
 
-  node->block()->accept(this, lvl);
+  // Pré-calcular o tamanho das variáveis locais com frame_size_calculator:
+  frame_size_calculator lsc(_compiler, _symtab);
+  node->accept(&lsc, lvl);
+  _pf.ENTER(lsc.localsize());
 
-  // end the main function
+  // Criar símbolo temporário para _main (para do_return_node saber o tipo de retorno):
+  _function = p6::make_symbol(0, node->type(), "_main", true, true);
+
+  _offset = 0;          // offset das variáveis locais (começa em 0, decrementa)
+  _inFunctionBody = true;
+  node->block()->accept(this, lvl + 4);
+  _inFunctionBody = false;
+  _function = nullptr;
+
+  // Retorno implícito com exit code 0:
   _pf.INT(0);
   _pf.STFVAL32I();
+
+  _pf.LABEL(_currentBodyRetLabel);
   _pf.LEAVE();
   _pf.RET();
 
-  // these are just a few library function imports
-  _pf.EXTERN("readi");
-  _pf.EXTERN("printi");
-  _pf.EXTERN("prints");
-  _pf.EXTERN("println");
+  // Declarar todas as funções RTS e extern usadas no programa (Obs. B15):
+  for (const auto &name : _functions_to_declare) {
+    _pf.EXTERN(name);
+  }
 }
 
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_evaluation_node(p6::evaluation_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  node->argument()->accept(this, lvl); // determine the value
-  if (node->argument()->type() == nullptr) {
-    // void expression or untyped (e.g., void function call) - nothing to trash
-  } else if (node->argument()->is_typed(cdk::TYPE_INT)) {
-    _pf.TRASH(4); // delete the evaluated value
-  } else if (node->argument()->is_typed(cdk::TYPE_STRING)) {
-    _pf.TRASH(4); // delete the evaluated value's address
-  } else {
-    // other types (e.g., pointer, real) - nothing to trash
+  node->argument()->accept(this, lvl);
+  // Descartar o valor produzido pela expressão (cleanup da pilha):
+  if (node->argument()->is_typed(cdk::TYPE_BALANCED3)) {
+    _pf.TRASH(8);
+  } else if (node->argument()->is_typed(cdk::TYPE_TAKUM3)) {
+    _pf.TRASH(16);
+  } else if (node->argument()->type() != nullptr && !node->argument()->is_typed(cdk::TYPE_VOID)) {
+    _pf.TRASH(4);  // string, pointer, binary int32
   }
+  // void: nada a descartar
 }
 
 void p6::postfix_writer::do_print_node(p6::print_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-
-  // CÓDIGO BASE
-  // node->argument()->accept(this, lvl); // determine the value to print
-  // if (node->argument()->is_typed(cdk::TYPE_INT)) {
-  //   _pf.CALL("printi");
-  //   _pf.TRASH(4); // delete the printed value
-  // } else if (node->argument()->is_typed(cdk::TYPE_STRING)) {
-  //   _pf.CALL("prints");
-  //   _pf.TRASH(4); // delete the printed value's address
-  // } else {
-  //   std::cerr << "ERROR: CANNOT HAPPEN!" << std::endl;
-  //   exit(1);
-  // }
-  // _pf.CALL("println"); // print a newline
-
-  node->arguments()->accept(this, lvl);
-  if (node->newline()) _pf.CALL("println");
-  // TODO Entrega Final: iterar por cada argumento e chamar printi/prints conforme o tipo, depois _pf.TRASH(4)
-
+  for (size_t i = 0; i < node->arguments()->size(); i++) {
+    auto arg_node = dynamic_cast<cdk::expression_node*>(node->arguments()->node(i));
+    arg_node->accept(this, lvl);
+    if (arg_node->is_typed(cdk::TYPE_BALANCED3)) {
+      _functions_to_declare.insert("balanced3_print");
+      _pf.CALL("balanced3_print");
+      _pf.TRASH(8);
+    } else if (arg_node->is_typed(cdk::TYPE_TAKUM3)) {
+      _functions_to_declare.insert("takum3_print");
+      _pf.CALL("takum3_print");
+      _pf.TRASH(16);
+    } else if (arg_node->is_typed(cdk::TYPE_STRING)) {
+      _functions_to_declare.insert("prints");
+      _pf.CALL("prints");
+      _pf.TRASH(4);
+    } else {
+      // fallback para int32 (raramente usado em P6):
+      _functions_to_declare.insert("printi");
+      _pf.CALL("printi");
+      _pf.TRASH(4);
+    }
+  }
+  if (node->newline()) {
+    _functions_to_declare.insert("println");
+    _pf.CALL("println");
+  }
 }
 
 //---------------------------------------------------------------------------
@@ -250,39 +440,49 @@ void p6::postfix_writer::do_print_node(p6::print_node * const node, int lvl) {
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_while_node(p6::while_node * const node, int lvl) {
-  ASSERT_SAFE_EXPRESSIONS;
-  int lbl1, lbl2;
-  _pf.LABEL(mklbl(lbl1 = ++_lbl));
+  int lbl_test = ++_lbl, lbl_end = ++_lbl;
+  _loopLabels.push_back({lbl_test, lbl_end});
+
+  _pf.LABEL(mklbl(lbl_test));
   node->condition()->accept(this, lvl);
-  _pf.JZ(mklbl(lbl2 = ++_lbl));
-  node->block()->accept(this, lvl + 2);
-  _pf.JMP(mklbl(lbl1));
-  _pf.LABEL(mklbl(lbl2));
+  _pf.B2I();
+  _pf.INT(0);
+  _pf.JLE(mklbl(lbl_end));      // sair se condição <= 0 (False ou Unknown em Kleene)
+
+  node->block()->accept(this, lvl + 4);
+  _pf.JMP(mklbl(lbl_test));     // voltar ao teste
+
+  _pf.LABEL(mklbl(lbl_end));
+  _loopLabels.pop_back();
 }
 
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_if_node(p6::if_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  int lbl1;
-  node->condition()->accept(this, lvl);
-  _pf.JZ(mklbl(lbl1 = ++_lbl));
-  node->block()->accept(this, lvl + 2);
-  _pf.LABEL(mklbl(lbl1));
+  int lbl_end = ++_lbl;
+  node->condition()->accept(this, lvl + 4);
+  _pf.B2I();                          // converte balanced3 (8B) → int32 (4B)
+  _pf.INT(0);
+  _pf.JLE(mklbl(lbl_end));            // sair se condição <= 0 (False ou Unknown)
+  node->block()->accept(this, lvl + 4);
+  _pf.LABEL(mklbl(lbl_end));
 }
 
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_if_else_node(p6::if_else_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
-  int lbl1, lbl2;
-  node->condition()->accept(this, lvl);
-  _pf.JZ(mklbl(lbl1 = ++_lbl));
-  node->thenblock()->accept(this, lvl + 2);
-  _pf.JMP(mklbl(lbl2 = ++_lbl));
-  _pf.LABEL(mklbl(lbl1));
-  node->elseblock()->accept(this, lvl + 2);
-  _pf.LABEL(mklbl(lbl1 = lbl2));
+  int lbl_else = ++_lbl, lbl_end = ++_lbl;
+  node->condition()->accept(this, lvl + 4);
+  _pf.B2I();
+  _pf.INT(0);
+  _pf.JLE(mklbl(lbl_else));           // sair para else se condição <= 0
+  node->thenblock()->accept(this, lvl + 4);
+  _pf.JMP(mklbl(lbl_end));
+  _pf.LABEL(mklbl(lbl_else));
+  node->elseblock()->accept(this, lvl + 4);
+  _pf.LABEL(mklbl(lbl_end));
 }
 
 //---------------------------------------------------------------------------
@@ -290,14 +490,18 @@ void p6::postfix_writer::do_if_else_node(p6::if_else_node * const node, int lvl)
 //---------------------------------------------------------------------------
 
 void p6::postfix_writer::do_block_node(p6::block_node * const node, int lvl) {
-  if (node->declarations()) node->declarations()->accept(this, lvl);
-  if (node->instructions()) node->instructions()->accept(this, lvl);
+  _symtab.push();
+  if (node->declarations()) node->declarations()->accept(this, lvl + 2);
+  if (node->instructions()) node->instructions()->accept(this, lvl + 2);
+  _symtab.pop();
 }
 void p6::postfix_writer::do_stop_node(p6::stop_node * const node, int lvl) {
-  // EMPTY
+  int idx = (int)_loopLabels.size() - node->level();
+  _pf.JMP(mklbl(_loopLabels[idx].second));
 }
 void p6::postfix_writer::do_next_node(p6::next_node * const node, int lvl) {
-  // EMPTY
+  int idx = (int)_loopLabels.size() - node->level();
+  _pf.JMP(mklbl(_loopLabels[idx].first));
 }
 void p6::postfix_writer::do_return_node(p6::return_node * const node, int lvl) {
   // EMPTY
@@ -306,7 +510,11 @@ void p6::postfix_writer::do_input_node(p6::input_node * const node, int lvl) {
   // EMPTY
 }
 void p6::postfix_writer::do_null_node(p6::null_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+  if (_inFunctionBody || _inFunctionArgs)
+    _pf.INT(0);   // ponteiro nulo = endereço 0 (4 bytes, TEXT)
+  else
+    _pf.SINT(0);  // ponteiro nulo em DATA segment
 }
 void p6::postfix_writer::do_address_of_node(p6::address_of_node * const node, int lvl) {
   // EMPTY
@@ -324,7 +532,79 @@ void p6::postfix_writer::do_function_call_node(p6::function_call_node * const no
   // EMPTY
 }
 void p6::postfix_writer::do_variable_declaration_node(p6::variable_declaration_node * const node, int lvl) {
-  // EMPTY
+  ASSERT_SAFE_EXPRESSIONS;
+
+  const std::string &id = node->identifier();
+  int typesize = node->type()->size();
+  int offset = 0;
+
+  if (_inFunctionBody) {
+    // Variável local: alocar espaço no frame (ENTER já reservou o espaço)
+    _offset -= typesize;
+    offset = _offset;
+  } else if (_inFunctionArgs) {
+    // Argumento formal: offset positivo
+    offset = _offset;
+    _offset += typesize;
+  }
+  // else: global — offset = 0
+
+  // Registar o offset no símbolo (para do_variable_node saber usar LOCAL vs ADDR):
+  auto symbol = new_symbol();
+  if (symbol) {
+    symbol->set_offset(offset);
+    reset_new_symbol();
+  }
+
+  if (_inFunctionBody) {
+    // Local com initializer: avaliar e guardar
+    if (node->initializer() && symbol) {
+      node->initializer()->accept(this, lvl);
+      // B2T implícita se o initializer é balanced3 mas a variável é takum3:
+      if (node->is_typed(cdk::TYPE_TAKUM3) && node->initializer()->is_typed(cdk::TYPE_BALANCED3))
+        _pf.B2T();
+      _pf.LOCAL(symbol->offset());
+      if (node->is_typed(cdk::TYPE_BALANCED3))
+        _pf.STBALANCED3();
+      else if (node->is_typed(cdk::TYPE_TAKUM3))
+        _pf.STTAKUM3();
+      else
+        _pf.STINT();   // string, pointer, binary int32
+    }
+  } else if (!_inFunctionArgs) {
+    // Global: emitir em DATA/BSS
+    if (!node->initializer()) {
+      // Sem inicializador: reservar espaço em BSS
+      _pf.BSS();
+      _pf.ALIGN();
+      if (node->qualifier() == tPUBLIC) _pf.GLOBAL(id, _pf.OBJ());
+      _pf.LABEL(id);
+      _pf.SALLOC(typesize);
+    } else {
+      // Com inicializador literal
+      if (node->is_typed(cdk::TYPE_STRING)) {
+        // String: emitir o literal em RODATA, depois o ponteiro em DATA
+        int strlbl = ++_lbl;
+        _pf.RODATA();
+        _pf.ALIGN();
+        _pf.LABEL(mklbl(strlbl));
+        auto strNode = dynamic_cast<cdk::string_node*>(node->initializer());
+        _pf.SSTRING(strNode->value());
+        _pf.DATA();
+        _pf.ALIGN();
+        if (node->qualifier() == tPUBLIC) _pf.GLOBAL(id, _pf.OBJ());
+        _pf.LABEL(id);
+        _pf.SADDR(mklbl(strlbl));
+      } else {
+        _pf.DATA();
+        _pf.ALIGN();
+        if (node->qualifier() == tPUBLIC) _pf.GLOBAL(id, _pf.OBJ());
+        _pf.LABEL(id);
+        node->initializer()->accept(this, lvl);  // literal é context-aware: emite SBALANCED3/STAKUM3/etc.
+      }
+    }
+  }
+  // _inFunctionArgs: apenas registar offset; não emitir código
 }
 void p6::postfix_writer::do_function_definition_node(p6::function_definition_node * const node, int lvl) {
   // EMPTY
