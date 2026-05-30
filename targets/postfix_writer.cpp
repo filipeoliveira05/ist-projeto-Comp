@@ -517,8 +517,11 @@ void p6::postfix_writer::do_return_node(p6::return_node * const node, int lvl) {
     if (rettype->name() == cdk::TYPE_BALANCED3) {
       _pf.STFVAL64I();
     } else if (rettype->name() == cdk::TYPE_TAKUM3) {
-      // Convenção sret: hidden ptr está em [EBP+8] (LOCAL(8))
+      // Convenção sret: hidden ptr está em [EBP+8].
+      // LOCAL(8) empurra EBP+8 (endereço do slot), LDINT desreferencia para
+      // obter o ponteiro real para o buffer de resultado no caller.
       _pf.LOCAL(8);
+      _pf.LDINT();
       _pf.STTAKUM3();
     } else if (rettype->name() == cdk::TYPE_INT || rettype->name() == cdk::TYPE_POINTER ||
                rettype->name() == cdk::TYPE_STRING) {
@@ -777,5 +780,8 @@ void p6::postfix_writer::do_function_definition_node(p6::function_definition_nod
 void p6::postfix_writer::do_function_declaration_node(p6::function_declaration_node * const node, int lvl) {
   // tFORWARD = "definida noutro módulo" → EXTERN, não GLOBAL.
   // tPUBLIC numa declaração sem corpo: tratar igual a forward/extern.
+  // ASSERT_SAFE_EXPRESSIONS insere o símbolo no symtab via type checker,
+  // garantindo que o símbolo é encontrado quando referenciado mais tarde.
+  ASSERT_SAFE_EXPRESSIONS;
   _functions_to_declare.insert(node->identifier());
 }
