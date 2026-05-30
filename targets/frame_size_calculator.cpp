@@ -56,8 +56,22 @@ void p6::frame_size_calculator::do_evaluation_node(p6::evaluation_node *const no
 }
 
 void p6::frame_size_calculator::do_function_call_node(p6::function_call_node *const node, int lvl) {
-  // Reservar 16 bytes no frame para guardar o resultado sret de takum3:
-  if (node->is_typed(cdk::TYPE_TAKUM3)) _localsize += 16;
+  // No pre-pass do frame size, os nós podem ainda não ter tipo resolvido.
+  // Evitar node->is_typed(...) aqui (pode fazer dereference de type()==nullptr).
+  // Se conseguirmos resolver a assinatura no _symtab e o retorno for takum3,
+  // reservamos o scratch sret; caso contrário usamos fallback conservador.
+  bool returns_takum3 = false;
+  auto sym = _symtab.find(node->name());
+  if (sym && sym->isFunction()) {
+    auto ftype = cdk::functional_type::cast(sym->type());
+    if (ftype && ftype->output_length() == 1 && ftype->output(0)->name() == cdk::TYPE_TAKUM3)
+      returns_takum3 = true;
+  } else {
+    // Chamada ainda não resolvida no pre-pass: reservar por segurança.
+    returns_takum3 = true;
+  }
+
+  if (returns_takum3) _localsize += 16;
   // Visitar argumentos para encontrar chamadas aninhadas com resultado takum3:
   if (node->arguments()) node->arguments()->accept(this, lvl + 2);
 }
@@ -93,7 +107,13 @@ void p6::frame_size_calculator::do_block_node(p6::block_node *const node, int lv
 
 void p6::frame_size_calculator::do_variable_declaration_node(p6::variable_declaration_node *const node, int lvl) {
   // Somar o tamanho de cada variável local ao total do frame.
-  _localsize += node->type()->size();
+  if (node->type()) {
+    _localsize += node->type()->size();
+  } else {
+    // "auto" ainda pode não estar inferido neste pre-pass (modelo lazy).
+    // Reservar de forma conservadora evita crash e under-allocation.
+    _localsize += 16;
+  }
   // Obs. B13: visitar o initializer para detectar input_nodes ou function_call_nodes
   // que necessitam de espaço scratch extra (e.g., takum3_read via sret).
   if (node->initializer()) node->initializer()->accept(this, lvl + 2);
