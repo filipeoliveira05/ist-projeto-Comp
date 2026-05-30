@@ -106,19 +106,27 @@ decl
     | tPUBLIC type tIDENTIFIER '=' expression ';'
       { $$ = new p6::variable_declaration_node(LINE, tPUBLIC, $2, *$3, $5); delete $3; }
     | tEXTERN type tIDENTIFIER ';'
-      { $$ = new p6::variable_declaration_node(LINE, tEXTERN, $2, *$3, nullptr); delete $3; }
+      {
+        if ($2->name() == cdk::TYPE_FUNCTIONAL)
+          $$ = new p6::function_declaration_node(LINE, tEXTERN, $2, *$3);
+        else
+          $$ = new p6::variable_declaration_node(LINE, tEXTERN, $2, *$3, nullptr);
+        delete $3;
+      }
     | tFORWARD type tIDENTIFIER ';'
-      { $$ = new p6::variable_declaration_node(LINE, tFORWARD, $2, *$3, nullptr); delete $3; }
+      {
+        if ($2->name() == cdk::TYPE_FUNCTIONAL)
+          $$ = new p6::function_declaration_node(LINE, tFORWARD, $2, *$3);
+        else
+          $$ = new p6::variable_declaration_node(LINE, tFORWARD, $2, *$3, nullptr);
+        delete $3;
+      }
     | tAUTO tIDENTIFIER '=' expression ';'
       { $$ = new p6::variable_declaration_node(LINE, 0, nullptr, *$2, $4); delete $2; }
     | tPUBLIC tAUTO tIDENTIFIER '=' expression ';'
       { $$ = new p6::variable_declaration_node(LINE, tPUBLIC, nullptr, *$3, $5); delete $3; }
     | tPUBLIC tIDENTIFIER '=' expression ';'
       { $$ = new p6::variable_declaration_node(LINE, tPUBLIC, nullptr, *$2, $4); delete $2; }
-    | tFORWARD func_type tIDENTIFIER ';'
-      { $$ = new p6::function_declaration_node(LINE, tFORWARD, $2, *$3); delete $3; }
-    | tEXTERN func_type tIDENTIFIER ';'
-      { $$ = new p6::function_declaration_node(LINE, tEXTERN, $2, *$3); delete $3; }
     | tIDENTIFIER '(' opt_parameters ')' tARROW ret_type block
       { $$ = new p6::function_definition_node(LINE, 0, $6, *$1, $3, $7); delete $1; }
     | tIDENTIFIER '(' opt_parameters ')' tARROW ret_type block ';'
@@ -186,8 +194,7 @@ void_type
     ;
 
 void_ptr_type
-    : '[' void_type     ']' { $$ = cdk::reference_type::create(4, $2); }
-    | '[' void_ptr_type ']' { $$ = cdk::reference_type::create(4, $2); }
+  : '[' void_type     ']' { $$ = cdk::reference_type::create(4, $2); }
     ;
 
 ret_type
