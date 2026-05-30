@@ -631,7 +631,9 @@ void p6::postfix_writer::do_function_call_node(p6::function_call_node * const no
   }
 
   // Registar como extern se necessário:
-  _functions_to_declare.insert(node->name());
+  auto callee = _symtab.find(node->name());
+  if (!callee || callee->qualifier() == tFORWARD || callee->qualifier() == tEXTERN)
+    _functions_to_declare.insert(node->name());
 
   _pf.CALL(node->name());
   if (argsSize != 0) _pf.TRASH((int)argsSize);
@@ -725,6 +727,9 @@ void p6::postfix_writer::do_variable_declaration_node(p6::variable_declaration_n
 }
 void p6::postfix_writer::do_function_definition_node(p6::function_definition_node * const node, int lvl) {
   ASSERT_SAFE_EXPRESSIONS;
+
+  // Uma definição local invalida qualquer EXTERN previamente registado.
+  _functions_to_declare.erase(node->identifier());
 
   _function = new_symbol();
   reset_new_symbol();
