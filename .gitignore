@@ -24,3 +24,8 @@ p6
 
 # Local test script
 test-local.sh
+
+# Automatic tests
+/auto-tests
+079.res.html
+079.log.html
