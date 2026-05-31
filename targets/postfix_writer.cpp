@@ -514,6 +514,8 @@ void p6::postfix_writer::do_return_node(p6::return_node * const node, int lvl) {
     // B2T implícita se retval é balanced3 mas o retorno esperado é takum3:
     if (rettype->name() == cdk::TYPE_TAKUM3 && node->retval()->is_typed(cdk::TYPE_BALANCED3))
       _pf.B2T();
+    if (rettype->name() == cdk::TYPE_INT && node->retval()->is_typed(cdk::TYPE_BALANCED3))
+      _pf.B2I();
     if (rettype->name() == cdk::TYPE_BALANCED3) {
       _pf.STFVAL64I();
     } else if (rettype->name() == cdk::TYPE_TAKUM3) {
